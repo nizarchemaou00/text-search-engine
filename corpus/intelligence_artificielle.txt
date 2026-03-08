@@ -1,0 +1,60 @@
+L'intelligence artificielle : concepts et applications
+
+L'intelligence artificielle (IA) est un domaine de l'informatique qui vise à créer
+des systèmes capables de réaliser des tâches nécessitant normalement l'intelligence
+humaine. Cela inclut la reconnaissance vocale, la prise de décision, la traduction
+automatique et la perception visuelle.
+
+Histoire de l'IA
+
+Le terme « intelligence artificielle » a été inventé en 1956 lors de la conférence
+de Dartmouth par John McCarthy. Depuis, le domaine a connu plusieurs vagues d'enthousiasme
+et de désillusion, connues sous le nom d'hivers de l'IA.
+
+Les premières recherches se concentraient sur les systèmes experts et la logique formelle.
+Dans les années 1980, les réseaux de neurones artificiels ont connu un regain d'intérêt,
+mais c'est véritablement dans les années 2010 que le deep learning (apprentissage profond)
+a révolutionné le domaine grâce à l'augmentation de la puissance de calcul et à la
+disponibilité de grandes quantités de données.
+
+Machine Learning
+
+Le machine learning (apprentissage automatique) est un sous-domaine de l'IA qui permet
+aux machines d'apprendre à partir de données sans être explicitement programmées.
+Les principales catégories sont :
+
+- L'apprentissage supervisé : le modèle apprend à partir d'exemples étiquetés
+  (classification, régression)
+- L'apprentissage non supervisé : le modèle découvre des structures dans les données
+  (clustering, réduction de dimensionnalité)
+- L'apprentissage par renforcement : le modèle apprend par essai-erreur en interagissant
+  avec un environnement
+
+Deep Learning
+
+Le deep learning utilise des réseaux de neurones profonds avec de nombreuses couches.
+Les architectures les plus connues incluent :
+
+- Les réseaux de neurones convolutifs (CNN) pour la vision par ordinateur
+- Les réseaux de neurones récurrents (RNN) pour le traitement séquentiel
+- Les transformers pour le traitement du langage naturel (GPT, BERT)
+
+Applications concrètes
+
+L'IA est aujourd'hui présente dans de nombreux domaines :
+- Santé : diagnostic médical assisté, découverte de médicaments
+- Transport : véhicules autonomes, optimisation des itinéraires
+- Finance : détection de fraude, trading algorithmique
+- Éducation : tuteurs intelligents, correction automatique
+- Recherche : analyse de données scientifiques, modélisation climatique
+
+Enjeux éthiques
+
+L'essor de l'IA soulève des questions éthiques importantes : les biais algorithmiques
+peuvent perpétuer des discriminations, l'automatisation menace certains emplois, et
+la surveillance de masse pose des questions de vie privée. La communauté scientifique
+et les gouvernements travaillent à établir des cadres réglementaires pour encadrer
+le développement et l'utilisation de ces technologies.
+
+L'IA responsable implique la transparence des algorithmes, l'équité dans les décisions
+automatisées et le respect de la vie privée des individus.

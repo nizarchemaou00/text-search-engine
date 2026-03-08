@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{ query }} — Recherche Locale</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: #f5f7fa;
+            color: #2d3436;
+            min-height: 100vh;
+        }
+
+        header {
+            background: #fff;
+            border-bottom: 1px solid #dfe6e9;
+            padding: 1rem 2rem;
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            flex-wrap: wrap;
+        }
+
+        header a {
+            font-size: 1.3rem;
+            font-weight: 700;
+            color: #2d3436;
+            text-decoration: none;
+            white-space: nowrap;
+        }
+
+        .search-bar {
+            display: flex;
+            flex: 1;
+            min-width: 280px;
+            background: #f5f7fa;
+            border-radius: 8px;
+            overflow: hidden;
+            border: 1px solid #dfe6e9;
+        }
+
+        .search-bar input[type="text"] {
+            flex: 1;
+            border: none;
+            padding: 10px 14px;
+            font-size: 0.95rem;
+            outline: none;
+            background: transparent;
+        }
+
+        .search-bar button {
+            background: #0984e3;
+            color: #fff;
+            border: none;
+            padding: 10px 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+        }
+
+        .search-bar button:hover {
+            background: #0870c4;
+        }
+
+        .header-options {
+            display: flex;
+            gap: 1rem;
+            align-items: center;
+        }
+
+        .header-options select {
+            border: 1px solid #dfe6e9;
+            border-radius: 6px;
+            padding: 6px 10px;
+            font-size: 0.85rem;
+            background: #fff;
+        }
+
+        main {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 1.5rem 2rem 3rem;
+        }
+
+        .meta {
+            color: #636e72;
+            font-size: 0.85rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 0.8rem;
+            border-bottom: 1px solid #dfe6e9;
+        }
+
+        .no-results {
+            text-align: center;
+            padding: 3rem 1rem;
+            color: #636e72;
+        }
+
+        .no-results h2 {
+            font-size: 1.2rem;
+            margin-bottom: 0.5rem;
+            font-weight: 600;
+        }
+
+        .result {
+            margin-bottom: 1.8rem;
+        }
+
+        .result-title {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: #0984e3;
+            margin-bottom: 0.2rem;
+        }
+
+        .result-path {
+            font-size: 0.78rem;
+            color: #b2bec3;
+            margin-bottom: 0.4rem;
+            font-family: "SF Mono", "Fira Code", monospace;
+        }
+
+        .result-snippet {
+            font-size: 0.92rem;
+            color: #2d3436;
+            line-height: 1.6;
+            background: #fff;
+            padding: 0.8rem 1rem;
+            border-radius: 8px;
+            border-left: 3px solid #0984e3;
+        }
+
+        .result-snippet mark {
+            background: #ffeaa7;
+            color: #2d3436;
+            padding: 1px 3px;
+            border-radius: 3px;
+            font-weight: 600;
+        }
+
+        .result-score {
+            font-size: 0.78rem;
+            color: #636e72;
+            margin-top: 0.3rem;
+        }
+
+        .score-badge {
+            display: inline-block;
+            background: #dfe6e9;
+            color: #2d3436;
+            padding: 2px 8px;
+            border-radius: 10px;
+            font-weight: 600;
+            font-size: 0.75rem;
+        }
+
+        footer {
+            text-align: center;
+            padding: 2rem;
+            color: #b2bec3;
+            font-size: 0.75rem;
+        }
+    </style>
+</head>
+<body>
+    <header>
+        <a href="/">Recherche Locale</a>
+        <form action="/search" method="GET" style="display:flex; flex:1; gap:0.8rem; align-items:center; flex-wrap:wrap;">
+            <div class="search-bar">
+                <input type="text" name="q" value="{{ query }}" placeholder="Rechercher..." autofocus>
+                <button type="submit">Rechercher</button>
+            </div>
+            <div class="header-options">
+                <select name="algo">
+                    <option value="bm25" {% if algorithm == 'BM25' %}selected{% endif %}>BM25</option>
+                    <option value="tfidf" {% if algorithm == 'TF-IDF' %}selected{% endif %}>TF-IDF</option>
+                </select>
+            </div>
+        </form>
+    </header>
+
+    <main>
+        {% if query %}
+        <p class="meta">
+            {{ results|length }} résultat(s) pour « <strong>{{ query }}</strong> »
+            — algorithme {{ algorithm }}
+            — {{ num_docs }} documents indexés
+        </p>
+
+        {% if results %}
+            {% for r in results %}
+            <div class="result">
+                <div class="result-title">{{ r.title }}</div>
+                <div class="result-path">{{ r.path }}</div>
+                <div class="result-snippet">{{ r.snippet_html | safe }}</div>
+                <div class="result-score">
+                    Pertinence : <span class="score-badge">{{ r.score }}</span>
+                </div>
+            </div>
+            {% endfor %}
+        {% else %}
+            <div class="no-results">
+                <h2>Aucun résultat</h2>
+                <p>Aucun document ne correspond à votre recherche. Essayez d'autres termes.</p>
+            </div>
+        {% endif %}
+
+        {% else %}
+            <div class="no-results">
+                <h2>Saisissez une recherche</h2>
+                <p>Entrez un ou plusieurs mots-clés dans la barre de recherche.</p>
+            </div>
+        {% endif %}
+    </main>
+
+    <footer>Moteur de recherche local — Projet Python</footer>
+</body>
+</html>

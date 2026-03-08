@@ -1,0 +1,54 @@
+Introduction à Python
+
+Python est un langage de programmation interprété, multi-paradigme et multiplateformes.
+Il favorise la programmation impérative structurée, fonctionnelle et orientée objet.
+Créé par Guido van Rossum et disponible depuis 1991, Python est aujourd'hui l'un des
+langages les plus populaires au monde.
+
+Pourquoi Python ?
+
+Python se distingue par sa syntaxe claire et lisible, qui en fait un excellent choix
+pour les débutants tout en restant suffisamment puissant pour les projets complexes.
+Le langage dispose d'une bibliothèque standard très riche et d'un écosystème de
+packages tiers considérable via PyPI (Python Package Index).
+
+Les domaines d'application de Python sont nombreux :
+- Développement web (Django, Flask, FastAPI)
+- Science des données et intelligence artificielle (NumPy, Pandas, Scikit-learn, TensorFlow)
+- Automatisation et scripting
+- Développement d'interfaces graphiques
+- Calcul scientifique et recherche
+
+Caractéristiques du langage
+
+Python utilise l'indentation pour délimiter les blocs de code, ce qui le rend
+visuellement structuré et facile à lire. Le typage est dynamique : il n'est pas
+nécessaire de déclarer le type des variables, bien que les annotations de type soient
+disponibles depuis Python 3.5 pour améliorer la documentation et la vérification
+statique du code.
+
+La gestion de la mémoire est automatique grâce au ramasse-miettes (garbage collector).
+Python supporte la gestion des exceptions avec les blocs try/except, permettant un
+traitement élégant des erreurs.
+
+Structures de données
+
+Python fournit des structures de données natives très pratiques :
+- Les listes : collections ordonnées et modifiables
+- Les tuples : collections ordonnées et immuables
+- Les dictionnaires : associations clé-valeur
+- Les ensembles (sets) : collections non ordonnées d'éléments uniques
+
+Ces structures, combinées aux compréhensions de listes et aux générateurs, permettent
+d'écrire du code concis et expressif.
+
+Écosystème et communauté
+
+La communauté Python est l'une des plus actives et accueillantes dans le monde du
+développement logiciel. Le langage bénéficie d'une documentation officielle complète,
+de nombreux tutoriels en ligne et d'une multitude de conférences (PyCon) à travers
+le monde.
+
+L'outil pip permet d'installer facilement des packages depuis PyPI, et les
+environnements virtuels (venv, conda) facilitent la gestion des dépendances
+entre projets.

@@ -1,0 +1,398 @@
+CHOIX TECHNIQUES ET JUSTIFICATIONS
+Moteur de recherche local sur documents texte
+===================================================================
+
+
+1. POURQUOI PYTHON ?
+--------------------
+
+Le projet est en Python 3. J'aurais pu le faire en C++ pour la performance
+brute, mais pour un moteur de recherche local sur quelques centaines de
+fichiers, ca n'a aucun sens. Python permet de manipuler du texte beaucoup
+plus facilement (regex, unicode, slicing), et les dictionnaires natifs de
+Python sont implementes en C sous le capot (hash tables), donc les lookups
+dans l'index inverse sont en O(1) en moyenne de toute facon.
+
+L'autre raison, c'est que le sujet demandait potentiellement une interface
+web. Flask est trivial a mettre en place en Python, alors qu'en C++ il
+faudrait ramener une librairie HTTP type Crow ou cpp-httplib, et ca
+alourdit le projet pour pas grand-chose.
+
+
+2. STRUCTURE DU PROJET
+----------------------
+
+J'ai decoupe le code en 3 modules principaux dans le dossier app/ :
+
+  - text_processing.py : tout ce qui touche au traitement du texte brut
+  - indexer.py : construction et gestion de l'index inverse
+  - searcher.py : algorithmes de scoring et extraction des extraits
+
+Ce decoupage suit le principe de separation des responsabilites. Chaque
+module fait une seule chose et la fait bien. Ca permet aussi de tester
+chaque partie independamment : je peux tester le tokenizer sans avoir
+besoin d'un index, et tester le scoring sans avoir besoin de lire des
+fichiers sur le disque.
+
+L'interface (CLI et web) est completement separee de la logique metier.
+Le CLI importe indexer et searcher, la webapp Flask aussi, mais aucun
+des deux ne connait l'existence de l'autre. Si demain je veux rajouter
+une API REST en FastAPI, je n'ai qu'a creer un nouveau point d'entree
+qui appelle les memes fonctions.
+
+
+3. TRAITEMENT DU TEXTE (text_processing.py)
+--------------------------------------------
+
+Le pipeline de preprocessing est volontairement simple :
+  1) Mise en minuscule
+  2) Suppression des accents (normalisation Unicode NFKD)
+  3) Tokenisation par regex
+  4) Filtrage des stop words
+
+Pourquoi NFKD pour les accents ?
+  La decomposition NFKD transforme un caractere accentue (e.g. "e") en
+  deux caracteres : la lettre de base + le diacritique. Ensuite je filtre
+  les caracteres de type "combining" (les diacritiques). C'est la methode
+  standard et robuste pour normaliser de l'Unicode, contrairement a un
+  simple .replace("e", "e") qui ne couvre pas tous les cas.
+
+Pourquoi une regex [a-z0-9]{2,} pour tokeniser ?
+  Plutot que de faire un split() classique sur les espaces (qui garderait
+  la ponctuation collee aux mots), la regex extrait directement les
+  sequences alphanumeriques. Le seuil de 2 caracteres elimine les tokens
+  d'un seul caractere qui sont presque toujours du bruit (articles
+  elides, lettres isolees).
+
+  J'aurais pu utiliser NLTK pour la tokenisation, mais ca rajoute une
+  dependance lourde (le telechargement des donnees NLTK, les modeles
+  punkt, etc.) pour un gain marginal sur ce type de corpus. La regex
+  est suffisante ici.
+
+Stop words : liste manuelle vs NLTK
+  J'ai ecrit les listes de stop words a la main, en francais et en
+  anglais. Environ 120 mots au total. C'est moins exhaustif que les
+  listes NLTK, mais ca couvre les cas les plus frequents et ca evite
+  une dependance externe.
+
+  Le choix d'avoir les deux langues vient du fait que le corpus peut
+  contenir du texte mixte (un document en francais qui mentionne
+  "machine learning" par exemple). Supprimer "the", "is", "for" en
+  plus des mots francais ameliore la qualite de l'index sans effets
+  secondaires notables.
+
+Pas de stemming ni de lemmatisation
+  J'ai choisi de ne pas implementer de stemming (reduction des mots a
+  leur racine). La raison : les stemmers pour le francais sont nettement
+  moins fiables que pour l'anglais. Le stemmer de Snowball pour le
+  francais produit des racines parfois surprenantes, et ca peut degrader
+  la precision plutot que l'ameliorer sur un petit corpus. Pour un
+  projet plus ambitieux avec des milliers de documents, ca vaudrait le
+  coup. Ici, la normalisation des accents compense deja une bonne partie
+  du probleme (chercher "resume" trouve "resume").
+
+
+4. INDEX INVERSE (indexer.py)
+------------------------------
+
+Structure choisie :
+  index = defaultdict(dict)
+  Soit : terme -> {doc_id: frequence_brute, ...}
+
+C'est la structure classique d'un index inverse. J'utilise un defaultdict
+pour eviter les KeyError a l'insertion. Le dict interne associe chaque
+document a la frequence brute du terme (TF).
+
+Pourquoi defaultdict(dict) et pas defaultdict(list) ?
+  Avec une liste de tuples (doc_id, tf), il faudrait parcourir la liste
+  pour trouver un document specifique : c'est du O(n). Avec un dict
+  imbrique, le lookup est O(1). Pour le scoring, on itere sur les
+  postings de chaque terme de la requete, donc on a besoin des deux
+  operations : iteration ET lookup par doc_id.
+
+Longueur du document
+  Je stocke la longueur de chaque document (nombre total de tokens, y
+  compris les stop words) dans DocumentInfo. Cette longueur est
+  necessaire pour BM25, qui normalise le score par rapport a la longueur
+  moyenne des documents du corpus (avgdl).
+
+  Attention : la longueur est calculee AVEC les stop words (via tokenize()
+  et non process_text()). C'est delibere. La longueur du document au sens
+  de BM25 doit refleter la taille reelle du texte, pas la taille apres
+  filtrage. Sinon, un document qui contient beaucoup de stop words
+  paraitra artificiellement court, ce qui fausse la normalisation.
+
+Texte brut conserve en memoire
+  Je garde le texte brut (raw_text) de chaque document dans DocumentInfo.
+  Ca consomme plus de memoire, mais c'est necessaire pour extraire les
+  snippets (extraits contextuels) au moment de la requete. L'alternative
+  serait de relire le fichier a chaque requete, mais ca ralentirait les
+  recherches et compliquerait la gestion des erreurs (fichier supprime
+  entre-temps, etc.).
+
+  Pour un corpus de quelques centaines de fichiers texte, la consommation
+  memoire reste tout a fait raisonnable (quelques Mo).
+
+Parcours du corpus avec os.walk()
+  J'utilise os.walk() pour parcourir recursivement le repertoire. Ca gere
+  automatiquement les sous-dossiers. Les fichiers sont tries par nom
+  (sorted(files)) pour garantir un ordre deterministe a l'indexation,
+  ce qui facilite les tests et la reproductibilite.
+
+Persistance en JSON
+  L'index peut etre sauvegarde et recharge depuis un fichier JSON. J'ai
+  choisi JSON plutot que pickle pour plusieurs raisons :
+    - JSON est lisible et inspectable a l'oeil nu
+    - Pas de risque de securite (pickle peut executer du code arbitraire)
+    - Interoperable avec d'autres langages si besoin
+
+  Le compromis, c'est que le JSON est plus volumineux que du pickle ou du
+  binaire. Mais pour un index de taille modeste, ca n'a pas d'importance.
+
+  Note : les raw_text ne sont PAS sauvegardes dans le JSON (volontairement).
+  Un index recharge depuis le disque ne peut donc pas fournir de snippets.
+  C'est un compromis acceptable : en production, on reconstruirait l'index
+  a chaque demarrage, ou on stockerait les textes a part.
+
+
+5. ALGORITHMES DE SCORING (searcher.py)
+-----------------------------------------
+
+J'ai implemente les deux algorithmes demandes : TF-IDF et BM25.
+
+TF-IDF :
+  Formule utilisee : score(d, q) = somme de TF(t,d) * IDF(t)
+  Ou IDF(t) = log(N / DF(t))
+
+  C'est la version la plus standard. J'utilise le logarithme naturel (ln)
+  pour l'IDF. Certaines variantes utilisent log10 ou log2, ca change
+  l'echelle des scores mais pas le classement. Le logarithme naturel est
+  le choix le plus courant dans la litterature.
+
+  Je n'ai pas normalise le TF (pas de TF = tf / doc_length). La raison :
+  c'est ce que fait BM25 de maniere plus sophistiquee. La version brute
+  de TF-IDF est plus simple a comprendre et sert de baseline pour
+  comparer avec BM25.
+
+BM25 :
+  Formule : score = IDF(t) * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * dl / avgdl))
+  Ou IDF(t) = log((N - df + 0.5) / (df + 0.5) + 1)
+
+  Parametres : k1 = 1.5, b = 0.75
+
+  Ce sont les valeurs par defaut utilisees dans Elasticsearch et Apache
+  Solr. k1 controle la vitesse a laquelle le TF "sature" : au-dela d'un
+  certain nombre d'occurrences, ajouter des occurrences supplementaires
+  n'augmente quasiment plus le score. b controle l'impact de la longueur
+  du document : a b=0 la longueur est ignoree, a b=1 la normalisation
+  est maximale.
+
+  Pourquoi le "+1" dans l'IDF de BM25 ?
+  La formule classique d'IDF de BM25 est log((N - df + 0.5) / (df + 0.5)).
+  Le probleme, c'est que quand df > N/2 (le terme apparait dans plus de
+  la moitie des documents), l'IDF devient negatif. Le "+1" a la fin
+  (propose dans la variante BM25+) empeche ca. C'est un detail, mais
+  ca evite des comportements contre-intuitifs ou un terme tres frequent
+  penaliserait les documents.
+
+Pourquoi pas de librairie existante (Whoosh, Lucene, Elasticsearch) ?
+  Le sujet le demandait explicitement : implementer les algorithmes soi-
+  meme pour comprendre le fonctionnement interne d'un moteur de recherche.
+  L'objectif pedagogique est de pouvoir expliquer en entretien comment
+  BM25 fonctionne, pas juste de savoir appeler une API.
+
+
+6. EXTRAITS CONTEXTUELS (snippets)
+-----------------------------------
+
+Quand un document match une requete, on veut montrer a l'utilisateur un
+extrait du texte qui contient les termes recherches, avec un peu de
+contexte autour. C'est ce que Google fait sous chaque resultat.
+
+Ma strategie :
+  1) Chercher la premiere occurrence du premier terme de la requete dans
+     le texte brut (en version normalisee pour matcher sans accents)
+  2) Extraire une fenetre de 40 caracteres de chaque cote
+  3) Ajouter des "..." si l'extrait est tronque
+
+J'aurais pu faire quelque chose de plus sophistique (chercher la zone du
+texte avec la plus grande densite de termes de la requete), mais pour un
+petit moteur de recherche local, la premiere occurrence donne generalement
+un bon apercu. C'est l'approche "bonne assez" (good enough).
+
+Pour la mise en evidence des termes :
+  - En terminal : codes ANSI (jaune gras) pour colorer les termes
+  - En web : balises <mark> avec CSS pour le surlignage
+
+Les deux versions sont generees simultanement par highlight_terms(), ce
+qui evite de faire le travail deux fois.
+
+
+7. INTERFACE CLI (cli.py)
+--------------------------
+
+Le CLI supporte deux modes :
+  - Mode batch : python3 cli.py corpus/ --query "ma recherche"
+  - Mode interactif : python3 cli.py corpus/ (boucle de requetes)
+
+J'utilise argparse (librairie standard) plutot qu'un outil tiers comme
+Click ou Typer. La raison : le CLI est assez simple, argparse suffit
+largement, et ca evite une dependance de plus.
+
+Le mode interactif utilise une boucle input() basique avec gestion du
+Ctrl+C et de l'EOF. J'aurais pu utiliser readline pour l'historique et
+l'autocompletion, mais ca sort du scope du projet.
+
+
+8. INTERFACE WEB (Flask)
+-------------------------
+
+Pourquoi Flask et pas FastAPI ?
+  Le sujet mentionnait Flask ou FastAPI. J'ai choisi Flask parce que le
+  front-end est du HTML classique avec des templates Jinja2, et Flask est
+  fait pour ca. FastAPI est optimise pour les API JSON avec validation
+  Pydantic, ce qui est overkill pour rendre des pages HTML. Si j'avais
+  voulu faire une API pure (consommee par un front React par exemple),
+  FastAPI aurait ete le meilleur choix.
+
+Templates HTML :
+  J'ai fait un design sobre et moderne avec du CSS inline dans les
+  templates. Pas de framework CSS externe (Bootstrap, Tailwind) pour
+  garder le projet leger et auto-contenu. Le design utilise des variables
+  de couleur coherentes, des ombres subtiles, et une typographie system
+  (-apple-system, Segoe UI, etc.) pour un rendu natif sur chaque OS.
+
+  La page de resultats affiche pour chaque document :
+    - Le titre du fichier
+    - Le chemin complet
+    - L'extrait avec les termes surlignees (<mark>)
+    - Le score de pertinence dans un badge
+
+  Le formulaire de recherche permet de choisir l'algorithme (BM25 ou
+  TF-IDF) et le nombre de resultats directement depuis l'interface.
+
+
+9. TESTS (pytest)
+------------------
+
+67 tests au total, repartis en 4 fichiers :
+
+  test_text_processing.py : 14 tests
+    Couvre la normalisation, la tokenisation, les stop words, et le
+    pipeline complet. Teste les cas limites (texte vide, que des stop
+    words, accents, chiffres).
+
+  test_indexer.py : 16 tests
+    Teste l'ajout de documents, les frequences TF et DF, le vocabulaire,
+    la construction depuis un repertoire, la persistance JSON, les
+    filtres d'extension et de sous-dossier.
+
+  test_searcher.py : 21 tests
+    Teste les deux algorithmes de scoring, l'extraction de snippets, le
+    highlighting, et la fonction search() de bout en bout. Verifie que
+    le bon document sort en premier pour des requetes ciblees.
+
+  test_integration.py : 11 tests
+    Tests de bout en bout sur le vrai corpus d'exemple. Verifie que
+    "Alice lapin" retourne alice.txt, que "chocolat gateau" retourne
+    la recette, etc. C'est le filet de securite qui garantit que tout
+    fonctionne ensemble.
+
+Pourquoi pytest et pas unittest ?
+  pytest est plus concis (pas besoin d'heriter de TestCase, les assertions
+  sont des assert natifs), il a un meilleur systeme de fixtures, et les
+  messages d'erreur sont plus lisibles. C'est le standard de facto en
+  Python.
+
+J'utilise des fixtures pytest (tmp_path, fixtures custom) pour creer
+des corpus temporaires dans les tests unitaires. Les tests d'integration
+utilisent le vrai corpus pour valider le comportement reel.
+
+
+10. GESTION DES ERREURS
+------------------------
+
+Le code gere explicitement :
+  - Fichier illisible (read_file retourne None, le document est ignore)
+  - Repertoire inexistant (FileNotFoundError)
+  - PDF mal forme (try/except dans read_pdf)
+  - Requete vide (retourne une liste vide)
+  - Terme inconnu (DF = 0, le terme est ignore dans le scoring)
+  - Document vide (filtre par content.strip())
+
+L'encodage des fichiers est gere avec errors="replace" pour ne pas
+planter sur un fichier avec des caracteres invalides. C'est preferable
+a errors="ignore" qui perd silencieusement des donnees.
+
+
+11. CE QUE JE N'AI PAS FAIT (ET POURQUOI)
+-------------------------------------------
+
+Pas de base de donnees SQLite / FTS5 :
+  Le sujet le mentionnait comme option. J'ai prefere l'index en memoire
+  parce que ca me permet de montrer que je comprends comment fonctionne
+  un index inverse de l'interieur. Utiliser FTS5 reviendrait a deleguer
+  tout le travail a SQLite, ce qui va a l'encontre de l'objectif
+  pedagogique. Pour un vrai projet de production avec des millions de
+  documents, oui, il faudrait une base de donnees.
+
+Pas de multi-threading pour l'indexation :
+  Sur un corpus de quelques centaines de fichiers, l'indexation prend
+  quelques centaines de millisecondes. Le multi-threading ajouterait
+  de la complexite (synchronisation de l'index partage, GIL en Python)
+  sans gain mesurable. En Python, le GIL bloque de toute facon
+  l'execution parallele de code CPU-bound. Il faudrait du multiprocessing
+  avec des pools, ce qui complique la fusion des index partiels.
+
+Pas de Docker :
+  Le projet tourne avec un pip install et un python3 cli.py. Rajouter
+  un Docker pour ca, c'est du sur-ingenierie. Docker se justifie quand
+  il y a des dependances systeme complexes ou un deploiement multi-service.
+  Ici, c'est un script Python avec Flask.
+
+Pas d'operateurs booleens (AND/OR/NOT) :
+  La recherche actuelle fait un OR implicite : un document qui contient
+  au moins un des termes de la requete est retourne, et le scoring gere
+  le classement. C'est le comportement standard des moteurs de recherche.
+  Ajouter des operateurs booleens est faisable mais sort du scope initial.
+
+
+12. PERFORMANCES
+-----------------
+
+Sur le corpus d'exemple (5 documents, ~770 termes uniques) :
+  - Indexation : < 10 ms
+  - Recherche : < 1 ms
+  - 67 tests : < 0.2 secondes
+
+L'index inverse en memoire (dictionnaires Python) donne des performances
+tres correctes jusqu'a quelques milliers de documents. Au-dela, les axes
+d'optimisation seraient :
+  - Compression de l'index (delta encoding des doc_ids)
+  - Mise en cache des IDF pre-calcules
+  - Stockage sur disque avec mmap pour les tres gros corpus
+  - Utilisation de numpy pour les calculs vectoriels de score
+
+Mais pour le scope de ce projet, ces optimisations seraient prematurees.
+
+
+13. RESUME DES DEPENDANCES
+---------------------------
+
+  flask >= 3.0       Interface web
+  pytest >= 8.0      Tests automatises
+  PyPDF2 >= 3.0      Extraction de texte depuis les PDF
+
+Tout le reste utilise la librairie standard Python :
+  - re : tokenisation par regex
+  - unicodedata : normalisation Unicode
+  - collections.defaultdict : structure de l'index
+  - json : persistance de l'index
+  - os / pathlib : parcours du systeme de fichiers
+  - math : calculs logarithmiques pour IDF
+  - argparse : parsing des arguments CLI
+
+J'ai volontairement minimise les dependances externes. Moins il y a de
+dependances, moins il y a de surface d'attaque et de problemes de
+compatibilite. Les 3 dependances listees sont des librairies matures et
+bien maintenues.
